@@ -1,0 +1,6 @@
+# .gitignore
+.env
+data/**
+.venv/
+__pycache__/
+PLAN.md

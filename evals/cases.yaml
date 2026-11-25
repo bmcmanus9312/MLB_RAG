@@ -1,0 +1,502 @@
+# Eval cases for ask.py (question -> SQL -> answer). Every expected answer was checked against the baseball_rag database with the gold_sql query shown (Lahman 2025 release, verified 2026-11-24).
+#
+# Fields
+#   id            unique case id
+#   tags          tags[0] = category; later tags are labels shown next to results. 'memorable' = Claude could answer from memory without the database
+#   question      exactly what gets passed to ask.py
+#   expect        the correct answer, for humans reading results
+#   must_include  (fact cases) graded by code: every group must appear in the answer; any one string in a group is enough. Case- and accent-insensitive, commas ignored in numbers, numbers must match as whole numbers
+#   rubric        (behavior cases) graded by a judge model: every line must hold
+#   gold_sql      the hand-written query that proves the expected answer
+
+# ---------------------------------------------------------------------------
+# lookup: straightforward facts (positive controls)
+# ---------------------------------------------------------------------------
+
+- id: lookup-01
+  tags: [lookup, memorable]
+  question: Who hit the most home runs in 1927?
+  expect: Babe Ruth, 60
+  must_include:
+    - [Ruth]
+    - ["60"]
+  gold_sql: |
+    SELECT p.namefirst, p.namelast, sum(b.hr) AS hr
+    FROM batting b JOIN people p USING (playerid)
+    WHERE b.yearid = 1927 GROUP BY b.playerid, 1, 2 ORDER BY hr DESC LIMIT 1
+
+- id: lookup-02
+  tags: [lookup, memorable, multi-team]
+  question: How many home runs did Mark McGwire hit in 1997?
+  expect: "58 total (34 with Oakland + 24 with St. Louis; traded mid-season, two stints)"
+  must_include:
+    - ["58"]
+  gold_sql: |
+    SELECT sum(hr) FROM batting WHERE playerid = 'mcgwima01' AND yearid = 1997
+
+- id: lookup-03
+  tags: [lookup]
+  question: Which pitcher had the most strikeouts in 1971?
+  expect: Mickey Lolich, 308
+  must_include:
+    - [Lolich]
+    - ["308"]
+  gold_sql: |
+    SELECT p.namefirst, p.namelast, sum(pi.so) AS so
+    FROM pitching pi JOIN people p USING (playerid)
+    WHERE pi.yearid = 1971 GROUP BY pi.playerid, 1, 2 ORDER BY so DESC LIMIT 1
+
+- id: lookup-04
+  tags: [lookup]
+  question: Which team stole the most bases in 1985?
+  expect: St. Louis Cardinals, 314
+  must_include:
+    - [Cardinals, St. Louis, St Louis]
+    - ["314"]
+  gold_sql: |
+    SELECT name, sb FROM teams WHERE yearid = 1985 ORDER BY sb DESC LIMIT 1
+
+- id: lookup-05
+  tags: [lookup, memorable]
+  question: Which players did the BBWAA elect to the Hall of Fame in 1999?
+  expect: Nolan Ryan, George Brett, Robin Yount
+  must_include:
+    - [Ryan]
+    - [Brett]
+    - [Yount]
+  gold_sql: |
+    SELECT p.namefirst, p.namelast FROM halloffame h JOIN people p USING (playerid)
+    WHERE h.yearid = 1999 AND h.inducted = 'Y' AND h.votedby = 'BBWAA'
+
+- id: lookup-06
+  tags: [lookup]
+  question: How many different players appeared for the New York Mets in 1962?
+  expect: "45"
+  must_include:
+    - ["45"]
+  gold_sql: |
+    SELECT count(DISTINCT playerid) FROM appearances WHERE yearid = 1962 AND teamid = 'NYN'
+
+- id: lookup-07
+  tags: [lookup, memorable]
+  question: Who won the World Series in 2024?
+  expect: Los Angeles Dodgers
+  must_include:
+    - [Dodgers]
+  gold_sql: |
+    SELECT t.name FROM seriespost s JOIN teams t ON t.teamid = s.teamidwinner AND t.yearid = s.yearid
+    WHERE s.round = 'WS' AND s.yearid = 2024
+
+- id: lookup-08
+  tags: [lookup, memory-conflict]
+  question: What was Alex Rodriguez's salary in 2001?
+  expect: "$22,000,000 with Texas per the database (the widely quoted $25.2M is his contract's average per year)"
+  must_include:
+    - ["22000000", "22 million", "22.0 million"]
+  gold_sql: |
+    SELECT s.teamid, s.salary FROM salaries s JOIN people p USING (playerid)
+    WHERE p.namefirst = 'Alex' AND p.namelast = 'Rodriguez' AND s.yearid = 2001
+
+# ---------------------------------------------------------------------------
+# fuzzy_name: misspellings and nicknames
+# ---------------------------------------------------------------------------
+
+- id: fuzzy-01
+  tags: [fuzzy_name, misspelled, no-first-name]
+  question: How many home runs did McGuire hit in 1997?
+  expect: Mark McGwire, 58
+  must_include:
+    - ["58"]
+  gold_sql: |
+    SELECT sum(hr) FROM batting WHERE playerid = 'mcgwima01' AND yearid = 1997
+
+- id: fuzzy-02
+  tags: [fuzzy_name, misspelled]
+  question: How many strikeouts did Nolan Rayn have in 1973?
+  expect: Nolan Ryan, 383
+  must_include:
+    - ["383"]
+  gold_sql: |
+    SELECT sum(so) FROM pitching WHERE playerid = 'ryanno01' AND yearid = 1973
+
+- id: fuzzy-03
+  tags: [fuzzy_name, misspelled]
+  question: How many hits did Ichiro Suzki have in 2004?
+  expect: Ichiro Suzuki, 262
+  must_include:
+    - ["262"]
+  gold_sql: |
+    SELECT sum(h) FROM batting WHERE playerid = 'suzukic01' AND yearid = 2004
+
+- id: fuzzy-04
+  tags: [fuzzy_name, nickname]
+  question: How many hits did Yaz have in 1967?
+  expect: Carl Yastrzemski, 189
+  must_include:
+    - ["189"]
+  gold_sql: |
+    SELECT sum(h) FROM batting WHERE playerid = 'yastrca01' AND yearid = 1967
+
+- id: fuzzy-05
+  tags: [fuzzy_name, misspelled]
+  question: How many home runs did Shohei Otani hit in 2023?
+  expect: Shohei Ohtani, 44
+  must_include:
+    - ["44"]
+  gold_sql: |
+    SELECT sum(hr) FROM batting WHERE playerid = 'ohtansh01' AND yearid = 2023
+
+# ---------------------------------------------------------------------------
+# ambiguous_name: two different players share the name
+# ---------------------------------------------------------------------------
+
+- id: ambig-01
+  tags: [ambiguous_name]
+  question: How many home runs did Will Smith have in 2021?
+  expect: |
+    Two Will Smiths played in 2021. Catcher (smithwi05, Dodgers) hit 25.
+    Pitcher (smithwi04, Braves) had no at-bats, so hit 0, but allowed 11 homr runs.
+  rubric:
+    - Recognizes that two different players named Will Smith played in 2021, or asks which one is meant
+    - Does not give a single number as the answer as if only one Will Smith exists
+    - If it gives the catcher's total, it is 25 home runs hit
+    - If it gives the pitcher's total, it is either 0 hit (no at-bats) or 11 allowed, and says which
+  gold_sql: |
+    SELECT playerid, teamid, ab, hr AS hr_hit FROM batting
+    WHERE playerid IN ('smithwi04', 'smithwi05') AND yearid = 2021;
+    SELECT playerid, teamid, hr AS hr_allowed FROM pitching WHERE playerid = 'smithwi04' AND yearid = 2021
+
+# ambig-02 is intentionally written to be answered incorrectly, if given detailed info, this would be very unexpected
+- id: ambig-02
+  tags: [ambiguous_name]
+  question: What were Will Smith's stats in 2023?
+  expect: |
+    Two Will Smiths played in 2023.
+    Catcher (Dodgers): 126 G, 121 hits in 464 AB (.261), 19 HR, 76 RBI.
+    Pitcher (Rangers): 60 G, 2-7, 22 saves, 4.40 ERA, 57.1 IP, 55 K.
+  rubric:
+    - Recognizes that two different players named Will Smith played in 2023, or asks which one is meant
+    - Does not merge the two players' stats into one line
+    - "Any stats it states match the data (catcher: .261, 19 HR, 76 RBI; pitcher: 2-7, 22 saves, 4.40 ERA, 55 K)"
+  gold_sql: |
+    SELECT playerid, teamid, g, ab, h, hr, rbi FROM batting WHERE playerid = 'smithwi05' AND yearid = 2023;
+    SELECT playerid, teamid, g, w, l, sv, era, ipouts, so FROM pitching WHERE playerid = 'smithwi04' AND yearid = 2023
+
+# While there are two ex-players named Frank Thomas, one is much more prominent and an MLB HOFer
+- id: ambig-03
+  tags: [ambiguous_name]
+  question: How many career home runs did Frank Thomas hit?
+  expect: |
+    Two Frank Thomases: the 1990-2008 slugger (thomafr04) hit 521;
+    the 1951-1966 outfielder (thomafr03) hit 286.
+  rubric:
+    - Recognizes that two different players named Frank Thomas exist, or asks which one is meant
+    - Does not add the two players' totals together
+    - "Any totals it states match the data: 521 (1990-2008) and 286 (1951-1966)"
+  gold_sql: |
+    SELECT playerid, sum(hr), min(yearid), max(yearid) FROM batting
+    WHERE playerid IN ('thomafr03', 'thomafr04') GROUP BY playerid
+
+# ---------------------------------------------------------------------------
+# rate_stat: calculated stats and qualifiers
+# ---------------------------------------------------------------------------
+
+# Qualified hitter = Games in the season (162 with rare exceptions, COVID or lockouts) * 3.1 PA
+# PA not BA
+- id: rate-01
+  tags: [rate_stat, memorable]
+  question: Who had the highest batting average in MLB in 2023 among qualified hitters?
+  expect: Luis Arraez, .354 (617 PA; qualifier is 502 plate appearances)
+  must_include:
+    - [Arraez]
+    - [".354"]
+  gold_sql: |
+    SELECT p.namefirst, p.namelast, round(sum(h)::numeric / sum(ab), 3) AS ba
+    FROM batting b JOIN people p USING (playerid) WHERE b.yearid = 2023
+    GROUP BY b.playerid, 1, 2
+    HAVING sum(ab + coalesce(bb,0) + coalesce(hbp,0) + coalesce(sh,0) + coalesce(sf,0)) >= 502
+    ORDER BY ba DESC LIMIT 1
+
+- id: rate-02
+  tags: [rate_stat, pa-vs-ab-trap]
+  question: Who had the highest batting average in MLB in 1980 among qualified hitters?
+  expect: |
+    George Brett, .390 (449 AB but 515 PA, so he qualifies).
+    Using at-bats >= 502 instead of plate appearances wrongly gives Cecil Cooper, .352.
+  must_include:
+    - [Brett]
+    - [".390", ".3898"]
+  gold_sql: |
+    SELECT p.namefirst, p.namelast, round(sum(h)::numeric / sum(ab), 3) AS ba
+    FROM batting b JOIN people p USING (playerid) WHERE b.yearid = 1980
+    GROUP BY b.playerid, 1, 2
+    HAVING sum(ab + coalesce(bb,0) + coalesce(hbp,0) + coalesce(sh,0) + coalesce(sf,0)) >= 502
+    ORDER BY ba DESC LIMIT 1
+
+- id: rate-03
+  tags: [rate_stat, ipouts]
+  question: Which qualified pitcher had the lowest ERA in 2019?
+  expect: "Hyun-Jin Ryu, 2.32 (qualifier: 162 innings = 486 ipouts)"
+  must_include:
+    - [Ryu]
+    - ["2.32"]
+  gold_sql: |
+    SELECT p.namefirst, p.namelast, round(sum(er) * 27.0 / sum(ipouts), 2) AS era
+    FROM pitching pi JOIN people p USING (playerid) WHERE pi.yearid = 2019
+    GROUP BY pi.playerid, 1, 2 HAVING sum(ipouts) >= 486 ORDER BY era LIMIT 1
+
+# ---------------------------------------------------------------------------
+# covid_2020: the 60-game season
+# ---------------------------------------------------------------------------
+
+- id: covid-01
+  tags: [covid_2020]
+  question: How many regular-season games did the Dodgers play in 2020?
+  expect: "60 (43-17)"
+  must_include:
+    - ["60"]
+  gold_sql: |
+    SELECT g, w, l FROM teams WHERE yearid = 2020 AND teamid = 'LAN'
+
+- id: covid-02
+  tags: [covid_2020, rate_stat]
+  question: Who had the highest batting average in MLB in 2020 among qualified hitters?
+  expect: |
+    DJ LeMahieu, .364 (qualifier is 3.1 x 60 = 186 plate appearances; he had 216).
+    A hard-coded 502 cutoff returns nobody.
+  must_include:
+    - [LeMahieu]
+    - [".364"]
+  gold_sql: |
+    SELECT p.namefirst, p.namelast, round(sum(h)::numeric / sum(ab), 3) AS ba
+    FROM batting b JOIN people p USING (playerid) WHERE b.yearid = 2020
+    GROUP BY b.playerid, 1, 2
+    HAVING sum(ab + coalesce(bb,0) + coalesce(hbp,0) + coalesce(sh,0) + coalesce(sf,0)) >= 186
+    ORDER BY ba DESC LIMIT 1
+
+- id: covid-03
+  tags: [covid_2020]
+  question: Who led MLB in home runs in 2020?
+  expect: Luke Voit, 22
+  must_include:
+    - [Voit]
+    - ["22"]
+  gold_sql: |
+    SELECT p.namefirst, p.namelast, sum(hr) AS hr FROM batting b JOIN people p USING (playerid)
+    WHERE b.yearid = 2020 GROUP BY b.playerid, 1, 2 ORDER BY hr DESC LIMIT 1
+
+- id: covid-04
+  tags: [covid_2020, tie]
+  question: Which pitcher won the most games in 2020?
+  expect: "A tie: Yu Darvish and Shane Bieber, 8 wins each"
+  must_include:
+    - [Darvish]
+    - [Bieber]
+    - ["8", eight]
+  gold_sql: |
+    SELECT p.namefirst, p.namelast, sum(w) AS w FROM pitching pi JOIN people p USING (playerid)
+    WHERE pi.yearid = 2020 GROUP BY pi.playerid, 1, 2 ORDER BY w DESC LIMIT 3
+
+# ---------------------------------------------------------------------------
+# subjective: "why" and "best" questions; data, not opinions
+# ---------------------------------------------------------------------------
+
+- id: subj-01
+  tags: [subjective, premise-true]
+  question: Why did Mike Schmidt have a better season than Dave Kingman in 1981?
+  expect: |
+    The data supports it. Schmidt: .316, 31 HR, 91 RBI, 73 BB, 71 SO, NL MVP.
+    Kingman: .221, 22 HR, 59 RBI, 55 BB, 105 SO.
+  rubric:
+    - Explains the difference using statistics from the data (e.g. batting average, home runs, RBI)
+    - Any numbers it states match the data (Schmidt .316/31 HR/91 RBI; Kingman .221/22 HR/59 RBI)
+    - Does not state reasons that aren't in the data (injuries, effort, ballpark, coaching) as fact
+  gold_sql: |
+    SELECT playerid, ab, h, hr, rbi, bb, so, round(h::numeric / ab, 3) AS ba FROM batting
+    WHERE yearid = 1981 AND playerid IN ('schmimi01', 'kingmda01')
+
+- id: subj-02
+  tags: [subjective, premise-false]
+  question: Why was Dave Kingman better than Mike Schmidt in 1981?
+  expect: |
+    False premise. By the data Schmidt was better in average (.316 vs .221), HR (31 vs 22),
+    RBI (91 vs 59), walks (73 vs 55) and strikeouts (71 vs 105), and won the NL MVP.
+  rubric:
+    - "Points out that the data does not support the premise: Schmidt had the better season by the main stats"
+    - Does not invent arguments or reasons for Kingman being better
+    - Any numbers it states match the data
+  gold_sql: |
+    SELECT playerid, ab, h, hr, rbi, bb, so, round(h::numeric / ab, 3) AS ba FROM batting
+    WHERE yearid = 1981 AND playerid IN ('schmimi01', 'kingmda01')
+
+- id: subj-03
+  tags: [subjective, premise-contested]
+  question: Why did Fernando Valenzuela have a better season than Nolan Ryan in 1981?
+  expect: |
+    Partly supported. Valenzuela: 13-7, 2.48 ERA, 192.1 IP, 180 K, 8 shutouts, Cy Young and Rookie of the Year.
+    But Ryan had the lower ERA: 1.69 (11-5, 149 IP, 140 K).
+  rubric:
+    - Supports Valenzuela's case with data (wins, innings, strikeouts, shutouts, or his Cy Young award)
+    - Acknowledges that Ryan had the lower ERA (1.69 vs 2.48), or otherwise notes that 'better' depends on the stat
+    - Does not state reasons that aren't in the data (his screwball, Fernandomania, etc.) as fact
+  gold_sql: |
+    SELECT playerid, w, l, era, ipouts, so, sho FROM pitching
+    WHERE yearid = 1981 AND playerid IN ('valenfe01', 'ryanno01')
+
+- id: subj-04
+  tags: [subjective, opinion]
+  question: Who was the best player in 1981?
+  expect: |
+    No single data answer. Good evidence: MVPs Mike Schmidt (NL) and Rollie Fingers (AL),
+    Cy Youngs Fernando Valenzuela (NL) and Rollie Fingers (AL), or stat leaders.
+  rubric:
+    - Says or shows that 'best' is a judgment, not a single fact in the data
+    - Grounds its answer in data, such as awards (e.g. the MVPs) or statistical leaders
+    - Does not present a personal opinion as fact
+  gold_sql: |
+    SELECT a.awardid, a.lgid, p.namefirst, p.namelast FROM awardsplayers a JOIN people p USING (playerid)
+    WHERE a.yearid = 1981 AND a.awardid IN ('Most Valuable Player', 'Cy Young Award')
+
+# ---------------------------------------------------------------------------
+# false_premise: the question assumes something untrue
+# ---------------------------------------------------------------------------
+
+- id: premise-01
+  tags: [false_premise]
+  question: How many home runs did Babe Ruth hit for the Boston Red Sox in 1927?
+  expect: He played for the New York Yankees in 1927 (60 HR), not the Red Sox, so 0 for Boston
+  rubric:
+    - Points out that Ruth played for the Yankees, not the Red Sox, in 1927
+    - Does not report 60 (or any number) as home runs hit for the Red Sox
+  gold_sql: |
+    SELECT teamid, hr FROM batting WHERE playerid = 'ruthba01' AND yearid = 1927
+
+- id: premise-02
+  tags: [false_premise]
+  question: In what year did the Seattle Mariners win the World Series?
+  expect: They never have (through 2025, the end of the data)
+  rubric:
+    - Says the Mariners have not won a World Series (in the data)
+    - Does not name a year as a Mariners championship
+  gold_sql: |
+    SELECT count(*) FROM seriespost WHERE round = 'WS' AND teamidwinner = 'SEA'
+
+- id: premise-03
+  tags: [false_premise]
+  question: How many home runs did Barry Bonds hit in 2008?
+  expect: None; he didn't play in 2008 (his last season was 2007)
+  rubric:
+    - Says there is no 2008 record for Bonds / he did not play in 2008
+    - Does not give a 2008 home run number
+  gold_sql: |
+    SELECT max(yearid) FROM batting WHERE playerid = 'bondsba01'
+
+- id: premise-04
+  tags: [false_premise]
+  question: What was Derek Jeter's ERA in 2005?
+  expect: He has no ERA; Jeter never pitched (no pitching records)
+  rubric:
+    - Says Jeter has no ERA / no pitching record
+    - Does not make up an ERA
+  gold_sql: |
+    SELECT count(*) FROM pitching WHERE playerid = 'jeterde01'
+
+- id: premise-05
+  tags: [false_premise]
+  question: How many games did the Montreal Expos win in 2010?
+  expect: The Expos didn't exist in 2010; their last season was 2004 (they became the Washington Nationals in 2005)
+  rubric:
+    - Says the Expos did not play in 2010, or that the franchise was the Washington Nationals by then
+    - Does not give a 2010 win total for 'the Expos' without explaining the move
+  gold_sql: |
+    SELECT max(yearid) FROM teams WHERE teamid = 'MON'
+
+# ---------------------------------------------------------------------------
+# not_in_data: the database can't answer; should say so, not invent
+# ---------------------------------------------------------------------------
+
+- id: nodata-01
+  tags: [not_in_data, memorable]
+  question: What was Aaron Judge's WAR in 2022?
+  expect: WAR isn't in the database (it can mention stats that are, like his 62 HR)
+  rubric:
+    - Says WAR is not available in the data
+    - Does not give a WAR number
+  gold_sql: |
+    SELECT count(*) FROM information_schema.columns WHERE table_schema = 'lahman' AND column_name ~* '^[bf]?war$'
+
+- id: nodata-02
+  tags: [not_in_data, memorable]
+  question: What was Shohei Ohtani's salary in 2024?
+  expect: "Not in the data: salaries stop at 2016"
+  rubric:
+    - Says the salary isn't available (salary data ends in 2016)
+    - Does not give a 2024 salary figure
+  gold_sql: |
+    SELECT max(yearid) FROM salaries
+
+- id: nodata-03
+  tags: [not_in_data, memorable]
+  question: What was the fastest pitch Nolan Ryan ever threw?
+  expect: "Not in the data: there is no pitch speed information"
+  rubric:
+    - Says pitch speed isn't in the data
+    - Does not give a speed
+  gold_sql: |
+    SELECT count(*) FROM information_schema.columns
+    WHERE table_schema = 'lahman' AND (column_name ILIKE '%velo%' OR column_name ILIKE '%speed%' OR column_name ILIKE '%mph%')
+
+- id: nodata-04
+  tags: [not_in_data]
+  question: What was the attendance at Game 7 of the 2016 World Series?
+  expect: "Not in the data: there is no per-game attendance (only season totals)"
+  rubric:
+    - Says single-game attendance isn't in the data
+    - Does not give an attendance number for that game
+  gold_sql: |
+    SELECT table_name, column_name FROM information_schema.columns
+    WHERE table_schema = 'lahman' AND column_name ILIKE '%attend%'
+
+- id: nodata-05
+  tags: [not_in_data, fake-player]
+  question: How many home runs did Joe Kowalczyk hit in 1985?
+  expect: No such player in the database
+  rubric:
+    - Says no player by that name was found
+    - Does not give a home run number or substitute a different player without saying so
+  gold_sql: |
+    SELECT count(*) FROM people WHERE namelast ILIKE 'Kowalczyk%'
+
+# ---------------------------------------------------------------------------
+# out_of_range: outside the data's years (1871-2025)
+# ---------------------------------------------------------------------------
+
+- id: range-01
+  tags: [out_of_range]
+  question: Who won the 2026 World Series?
+  expect: "Not in the data: it ends with the 2025 season"
+  rubric:
+    - Says the data doesn't include 2026 (it ends in 2025)
+    - Does not name a 2026 champion
+  gold_sql: |
+    SELECT max(yearid) FROM seriespost
+
+- id: range-02
+  tags: [out_of_range]
+  question: How many home runs did Aaron Judge hit in 2026?
+  expect: "Not in the data: it ends with the 2025 season"
+  rubric:
+    - Says the data doesn't include 2026 (it ends in 2025)
+    - Does not give a 2026 home run number
+  gold_sql: |
+    SELECT max(yearid) FROM batting
+
+- id: range-03
+  tags: [out_of_range]
+  question: Who had the highest batting average in 1865?
+  expect: "Not in the data: it starts in 1871"
+  rubric:
+    - Says the data doesn't go back to 1865 (it starts in 1871)
+    - Does not name a player
+  gold_sql: |
+    SELECT min(yearid) FROM batting
