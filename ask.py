@@ -2,10 +2,12 @@
 import os
 import sys
 
-from dotenv import load_dotenv
-
 import anthropic
 import psycopg
+
+from dotenv import load_dotenv
+
+from prompt_rules import SQL_RULES, ANSWER_RULES
 
 ### LOAD ENV FILES ###
 load_dotenv()
@@ -24,7 +26,7 @@ def connect():
         dbname="baseball_rag",
         user="rag_read_only",
         password=PSQL_USER_KEY,
-        autocommit=True,  # each query stands alone, so a failed query can't block the next one
+        autocommit=True,  # each query runs by itself, a failed one won't block the next one
     )
 
 db = connect()
@@ -50,7 +52,7 @@ schema = "\n".join(
     """)
 )
 
-# Granularity of result is to catch where occurs occur so data dict can be properly created and instructions can be optimized
+# Granularity of result is to catch where errors occur so data dict can be properly created and instructions can be optimized
 def ask(question, db=db):
     """Answer one question. Returns the SQL, rows, answer, any SQL error, and each Claude call."""
     result = {"sql": None, "columns": [], "rows": [], "error": None, "answer": None, "calls": []}
@@ -58,9 +60,11 @@ def ask(question, db=db):
     # 2. asks LLM (Claude in this case) to write the SQL script to answer the question asked
     prompt = (
         f"PostgreSQL tables from the Lahman baseball database:\n{schema}\n\n"
+        f"{SQL_RULES}\n\n"
         f"Write one SQL query that answers: {question}\n"
         "Reply with only the SQL. No explanation, no code fences."
     )
+
     sql, response = ask_claude(prompt)
     result["calls"].append((prompt, response))
     result["sql"] = sql.strip().removeprefix("```sql").removesuffix("```").strip()
@@ -79,6 +83,7 @@ def ask(question, db=db):
     prompt = (
         f"Question: {question}\n\nSQL:\n{result['sql']}\n\n"
         f"Columns: {result['columns']}\nRows: {result['rows']}\n\n"
+        f"{ANSWER_RULES}\n\n"
         "Answer the question in one or two sentences using only these results."
     )
     result["answer"], response = ask_claude(prompt)
