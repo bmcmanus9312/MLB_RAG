@@ -1,3 +1,4 @@
+-- Selects First Name, Last Name, ID, wikiID for HOF player list
 SELECT
     CONCAT(p.namefirst, ' ', p.namelast) AS player_name,
     p.playerID,

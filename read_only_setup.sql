@@ -1,3 +1,4 @@
+-- Creates rag_read_only role for db searches
 CREATE ROLE rag_read_only LOGIN;
 \password rag_read_only
 

@@ -5,7 +5,7 @@
 -- Safe to re-run: replaces the 27 tables in the lahman schema
 --
 -- Run from RAG folder root:
---     psql -d baseball -f load_lahman.sql
+--     psql -d baseball_rag -f load_lahman.sql
 --
 -- Data: copyright 1996-2025 by SABR, via donation from Sean Lahman.
 -- Licensed CC BY-SA 3.0: http://creativecommons.org/licenses/by-sa/3.0/

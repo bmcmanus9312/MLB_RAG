@@ -8,3 +8,7 @@ dependencies = [
     "psycopg[binary]>=3.3.9",
     "pyyaml>=6.0.4",
 ]
+
+[tool.uv]
+# Use the installed python.org Python (signed), not uv's downloaded one: Windows Smart App Control blocks unsigned python.exe
+python-preference = "only-system"

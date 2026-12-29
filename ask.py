@@ -44,11 +44,13 @@ def ask_claude(prompt):
 schema = "\n".join(
     f"{table}({columns})"
     for table, columns in db.execute("""
-        SELECT table_name, string_agg(column_name || ' ' || data_type, ', ' ORDER BY ordinal_position)
+        SELECT CASE WHEN table_schema = 'lahman' THEN table_name ELSE table_schema || '.' || table_name END,
+               string_agg(column_name || ' ' || data_type, ', ' ORDER BY ordinal_position)
         FROM information_schema.columns
         WHERE table_schema = 'lahman'
-        GROUP BY table_name
-        ORDER BY table_name
+           OR (table_schema = 'wiki' AND table_name = 'chunks')  -- article sections only, not whole articles
+        GROUP BY table_schema, table_name
+        ORDER BY 1
     """)
 )
 
@@ -59,7 +61,7 @@ def ask(question, db=db):
 
     # 2. asks LLM (Claude in this case) to write the SQL script to answer the question asked
     prompt = (
-        f"PostgreSQL tables from the Lahman baseball database:\n{schema}\n\n"
+        f"PostgreSQL tables from the Lahman baseball database, plus wiki.chunks (Wikipedia text):\n{schema}\n\n"
         f"{SQL_RULES}\n\n"
         f"Write one SQL query that answers: {question}\n"
         "Reply with only the SQL. No explanation, no code fences."

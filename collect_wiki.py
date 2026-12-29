@@ -26,9 +26,10 @@ OUT_FILE = Path('data/wiki/articles.csv')
 load_dotenv()
 
 EMAIL = os.getenv('EMAIL')
+GITHUB = os.getenv('GITHUB_USERNAME')
 
-# Identify scraper for Wiki (increases requests to 200/min with identifying email)
-UA = f'baseball-rag/0.1 (RAG Project: Wikipedia, https://github.com/bmcmanus9312/MLB_RAG, {EMAIL})'
+# Identify scraper for Wiki
+UA = f'baseball-rag/0.1 (RAG Project: Wikipedia, https://github.com/{GITHUB}/MLB_RAG, {EMAIL})'
 
 # sections to exclude
 END_SECTIONS = r'\n== (?:See also|Notes|References|External links|Further reading) ==\n'

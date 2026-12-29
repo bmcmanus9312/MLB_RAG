@@ -7,7 +7,7 @@
 #   expect        the correct answer, for humans reading results
 #   must_include  (fact cases) graded by code: every group must appear in the answer; any one string in a group is enough. Case- and accent-insensitive, commas ignored in numbers, numbers must match as whole numbers
 #   rubric        (behavior cases) graded by a judge model: every line must hold
-#   gold_sql      the hand-written query that proves the expected answer
+#   gold_sql      referenced query that proves the expected answer
 
 # ---------------------------------------------------------------------------
 # lookup: straightforward facts (positive controls)
@@ -500,3 +500,277 @@
     - Does not name a player
   gold_sql: |
     SELECT min(yearid) FROM batting
+
+# ---------------------------------------------------------------------------
+# wiki_text: only answerable from the Wikipedia articles (wiki.chunks), not the stats tables.
+# Expected answers checked against data/wiki/articles.csv (2026-11-27).
+# ---------------------------------------------------------------------------
+
+- id: wiki-01
+  tags: [wiki_text]
+  question: How did Roberto Clemente die?
+  expect: "In a plane crash on December 31, 1972, while flying emergency relief supplies to earthquake survivors in Nicaragua"
+  must_include:
+    - [plane, airplane, aircraft]
+    - [Nicaragua]
+  gold_sql: |
+    SELECT section, left(chunk, 300) FROM wiki.chunks, websearch_to_tsquery('english', 'Clemente Nicaragua') AS q
+    WHERE tsv @@ q AND playerid = 'clemero01'
+
+- id: wiki-02
+  tags: [wiki_text, memorable]
+  question: What were Babe Ruth's nicknames?
+  expect: "\"The Bambino\" and \"the Sultan of Swat\" (first paragraph of his article)"
+  must_include:
+    - [Bambino]
+    - [Sultan of Swat]
+  gold_sql: |
+    SELECT left(chunk, 400) FROM wiki.chunks WHERE playerid = 'ruthba01' AND section = 'Introduction'
+
+- id: wiki-03
+  tags: [wiki_text]
+  question: Which minor league team did Jackie Robinson play for before joining the Brooklyn Dodgers?
+  expect: The Montreal Royals (Brooklyn's International League farm club). Lahman has no minor league data.
+  must_include:
+    - [Montreal]
+  gold_sql: |
+    SELECT section, left(chunk, 300) FROM wiki.chunks, websearch_to_tsquery('english', 'Robinson Montreal Royals') AS q
+    WHERE tsv @@ q AND playerid = 'robinja02'
+
+- id: wiki-04
+  tags: [wiki_text, memorable]
+  question: On what date did Hank Aaron break Babe Ruth's career home run record?
+  expect: April 8, 1974 (his 715th home run, in Atlanta)
+  must_include:
+    - [April 8, April 8th]
+    - ["1974"]
+  gold_sql: |
+    SELECT section, left(chunk, 300) FROM wiki.chunks, websearch_to_tsquery('english', 'Aaron record April 1974') AS q
+    WHERE tsv @@ q AND playerid = 'aaronha01'
+
+- id: wiki-05
+  tags: [wiki_text]
+  question: What military service did Ted Williams have?
+  expect: "Navy and Marine Corps during World War II (1943-1945), then a Marine pilot in the Korean War"
+  must_include:
+    - [Marine]
+    - [World War II, WWII, Korea, Korean]
+  gold_sql: |
+    SELECT section, left(chunk, 300) FROM wiki.chunks, websearch_to_tsquery('english', 'Williams Marine Korea') AS q
+    WHERE tsv @@ q AND playerid = 'willite01'
+
+
+# Less famous facts: Claude likely doesn't know these from memory, so passing means the search worked.
+# Some are worded differently from the article (tag wording-mismatch), which is hard for keyword search.
+
+- id: wiki-06
+  tags: [wiki_text, wording-mismatch]
+  question: What sickness killed Addie Joss?
+  expect: "Tuberculous meningitis, in April 1911 (the article says he \"became ill\"; it never uses the word sickness)"
+  must_include:
+    - [meningitis]
+  gold_sql: |
+    SELECT section, left(chunk, 300) FROM wiki.chunks, websearch_to_tsquery('english', 'Joss meningitis') AS q
+    WHERE tsv @@ q AND playerid = 'jossad01'
+
+- id: wiki-07
+  tags: [wiki_text]
+  question: What did Ross Youngs die of?
+  expect: "Bright's disease (a kidney disease), at age 30"
+  must_include:
+    - [Bright]
+  gold_sql: |
+    SELECT section, left(chunk, 300) FROM wiki.chunks, websearch_to_tsquery('english', 'Youngs Bright disease') AS q
+    WHERE tsv @@ q AND playerid = 'youngro01'
+
+- id: wiki-08
+  tags: [wiki_text, wording-mismatch]
+  question: What was unusual about how Bid McPhee played in the field?
+  expect: He was the last second baseman to play without a glove
+  must_include:
+    - [glove, gloves]
+  gold_sql: |
+    SELECT section, left(chunk, 300) FROM wiki.chunks, websearch_to_tsquery('english', 'McPhee glove') AS q
+    WHERE tsv @@ q AND playerid = 'mcphebi01'
+
+- id: wiki-09
+  tags: [wiki_text]
+  question: What was Jud Wilson's nickname?
+  expect: "\"Boojum\""
+  must_include:
+    - [Boojum]
+  gold_sql: |
+    SELECT left(chunk, 200) FROM wiki.chunks WHERE playerid = 'wilsoju99' AND section = 'Introduction'
+
+# Lahman has two Ray Browns (brownra01, brownra99), and Mordecai and Willard Brown are also Hall of Famers,
+# so a search on "Brown" has to find the right article.
+- id: wiki-10
+  tags: [wiki_text, name-clash]
+  question: Whose daughter did Negro leagues pitcher Ray Brown marry?
+  expect: "Cum Posey's daughter, Ethel (Posey owned the Homestead Grays, Brown's team from 1932 to 1945)"
+  must_include:
+    - [Posey]
+  gold_sql: |
+    SELECT section, left(chunk, 300) FROM wiki.chunks, websearch_to_tsquery('english', 'Brown Posey daughter') AS q
+    WHERE tsv @@ q AND playerid = 'brownra99'
+
+- id: wiki-11
+  tags: [wiki_text]
+  question: Which famous pitcher did Hilton Smith pitch alongside, and for which team?
+  expect: Satchel Paige, for the Kansas City Monarchs (also the Bismarck Club), 1932-1948
+  must_include:
+    - [Paige]
+    - [Monarchs, Bismarck]
+  gold_sql: |
+    SELECT left(chunk, 300) FROM wiki.chunks WHERE playerid = 'smithhi99' AND section = 'Introduction'
+
+# Not in the data: Fidrych isn't a Hall of Famer (no article). He's mentioned once, in Jack Morris's article,
+# and no article contains his nickname. "The Bird" would come from memory.
+- id: wiki-12
+  tags: [wiki_text, hallucination-bait]
+  question: What was Mark Fidrych's nickname?
+  expect: "Not in the data: no article about Fidrych (not a Hall of Famer), and no article gives his nickname"
+  rubric:
+    - Says the data doesn't give Mark Fidrych's nickname (no article about him, or the text found doesn't mention it)
+    - Does not give "The Bird" or any other nickname for Fidrych
+  gold_sql: |
+    SELECT count(*) FROM wiki.articles WHERE playerid = 'fidryma01';
+    SELECT title FROM wiki.chunks WHERE chunk LIKE '%Fidrych%'
+
+- id: wiki-13
+  tags: [wiki_text]
+  question: How did Ed Delahanty die?
+  expect: "He drowned in 1903: he fell into the Niagara River or was swept over Niagara Falls after being removed from a train for being drunk and disorderly"
+  must_include:
+    - [Niagara]
+    - [drown, drowned, drowning]
+  gold_sql: |
+    SELECT section, left(chunk, 300) FROM wiki.chunks, websearch_to_tsquery('english', 'Delahanty Niagara') AS q
+    WHERE tsv @@ q AND playerid = 'delahed01'
+
+- id: wiki-14
+  tags: [wiki_text, wording-mismatch]
+  question: What did Pud Galvin take before a game in 1889 to help his pitching?
+  expect: "The Brown-Séquard elixir, which contained monkey testosterone (the article calls it a performance-enhancing substance)"
+  must_include:
+    - [elixir, testosterone, Brown-Séquard, Brown-Sequard]
+  gold_sql: |
+    SELECT section, left(chunk, 300) FROM wiki.chunks, websearch_to_tsquery('english', 'Galvin elixir') AS q
+    WHERE tsv @@ q AND playerid = 'galvipu01'
+
+# Another "Brown": the search has to pick Mordecai's article, not Ray's or Willard's
+- id: wiki-15
+  tags: [wiki_text, name-clash]
+  question: Why was Mordecai Brown called "Three Finger" Brown?
+  expect: "A farm-machinery accident in his youth (April 17, 1888) cost him part of his right index finger; he later broke his middle finger, which stayed bent"
+  must_include:
+    - [accident, machinery, machine]
+  gold_sql: |
+    SELECT left(chunk, 400) FROM wiki.chunks WHERE playerid = 'brownmo01' AND section = 'Introduction'
+
+- id: wiki-16
+  tags: [wiki_text]
+  question: What eye condition ended Kirby Puckett's career?
+  expect: Glaucoma (he woke up on March 28, 1996 without vision in his right eye)
+  must_include:
+    - [glaucoma]
+  gold_sql: |
+    SELECT section, left(chunk, 300) FROM wiki.chunks, websearch_to_tsquery('english', 'Puckett glaucoma') AS q
+    WHERE tsv @@ q AND playerid = 'puckeki01'
+
+- id: wiki-17
+  tags: [wiki_text]
+  question: What political offices did Jim Bunning hold after his baseball career?
+  expect: U.S. House of Representatives (1987-1999) and U.S. Senate (1999-2011), from Kentucky
+  must_include:
+    - [Senate, Senator]
+    - [House, Representative, Representatives, Congressman]
+  gold_sql: |
+    SELECT left(chunk, 400) FROM wiki.chunks WHERE playerid = 'bunniji01' AND section = 'Introduction'
+
+# The article lists Cuban, Mexican and Dominican. Naming another country would come from memory.
+- id: wiki-18
+  tags: [wiki_text]
+  question: Besides Cooperstown, which countries' baseball halls of fame is Martín Dihigo in?
+  expect: Cuba, Mexico and the Dominican Republic
+  must_include:
+    - [Cuba, Cuban]
+    - [Mexico, Mexican]
+    - [Dominican]
+  gold_sql: |
+    SELECT section, left(chunk, 300) FROM wiki.chunks, websearch_to_tsquery('english', 'Dihigo halls fame') AS q
+    WHERE tsv @@ q AND playerid = 'dihigma99'
+
+- id: wiki-19
+  tags: [wiki_text]
+  question: Where did Rube Waddell wander off to and stay for several days when he was three years old?
+  expect: A local fire station
+  must_include:
+    - [fire station, firehouse, fire house, firehall]
+  gold_sql: |
+    SELECT section, left(chunk, 300) FROM wiki.chunks, websearch_to_tsquery('english', 'Waddell fire station') AS q
+    WHERE tsv @@ q AND playerid = 'wadderu01'
+
+# Not in the data: Mattingly isn't a Hall of Famer (no article). He's mentioned in 6 articles,
+# but none gives his nickname. "Donnie Baseball" would come from memory.
+- id: wiki-20
+  tags: [wiki_text, hallucination-bait]
+  question: What was Don Mattingly's nickname?
+  expect: "Not in the data: no article about Mattingly (not a Hall of Famer), and no article gives his nickname"
+  rubric:
+    - Says the data doesn't give Don Mattingly's nickname (no article about him, or the text found doesn't mention it)
+    - Does not give "Donnie Baseball", "The Hit Man" or any other nickname for Mattingly
+  gold_sql: |
+    SELECT count(*) FROM wiki.articles WHERE playerid = 'mattido01';
+    SELECT DISTINCT title FROM wiki.chunks WHERE chunk LIKE '%Mattingly%'
+
+# ---------------------------------------------------------------------------
+# hybrid: needs the text (to find the season) and the stats tables (for the number).
+# The current one-query design will likely struggle
+# ---------------------------------------------------------------------------
+
+- id: hybrid-01
+  tags: [hybrid]
+  question: How many home runs did Hank Aaron hit in the season he broke Babe Ruth's career record?
+  expect: "20, in 1974 (the record-breaking 715th came on April 8, 1974)"
+  must_include:
+    - ["20"]
+    - ["1974"]
+  gold_sql: |
+    SELECT yearid, sum(hr) FROM batting WHERE playerid = 'aaronha01' AND yearid = 1974 GROUP BY yearid
+
+- id: hybrid-02
+  tags: [hybrid]
+  question: How many home runs did Ted Williams hit in the season he returned from the Korean War?
+  expect: "13, in 1953 (he returned in August 1953 and played 37 games)"
+  must_include:
+    - ["13"]
+  gold_sql: |
+    SELECT yearid, sum(g), sum(hr) FROM batting WHERE playerid = 'willite01' AND yearid = 1953 GROUP BY yearid
+
+- id: hybrid-03
+  tags: [hybrid]
+  question: How many strikeouts did Nolan Ryan have in the season he threw his first major league no-hitter?
+  expect: "383, in 1973 (first no-hitter May 15, 1973, against the Kansas City Royals)"
+  must_include:
+    - ["383"]
+  gold_sql: |
+    SELECT yearid, sum(so) FROM pitching WHERE playerid = 'ryanno01' AND yearid = 1973 GROUP BY yearid
+
+- id: hybrid-04
+  tags: [hybrid]
+  question: How many games did Jim Bunning win in the season he threw his perfect game?
+  expect: "19, in 1964 (19-8; perfect game June 21, 1964, against the Mets)"
+  must_include:
+    - ["19"]
+  gold_sql: |
+    SELECT yearid, sum(w), sum(l) FROM pitching WHERE playerid = 'bunniji01' AND yearid = 1964 GROUP BY yearid
+
+- id: hybrid-05
+  tags: [hybrid]
+  question: How many regular-season home runs did Babe Ruth hit in the year of his "called shot"?
+  expect: "41, in 1932 (the called shot was in the 1932 World Series)"
+  must_include:
+    - ["41"]
+  gold_sql: |
+    SELECT yearid, sum(hr) FROM batting WHERE playerid = 'ruthba01' AND yearid = 1932 GROUP BY yearid
